@@ -26,7 +26,7 @@ from homeassistant.helpers.typing import StateType
 
 from . import LiveboxConfigEntry
 from .const import DOMAIN
-from .coordinator import LiveboxDataUpdateCoordinator
+from .coordinator import PORT_COUNTERS, LiveboxDataUpdateCoordinator
 from .entity import LiveboxEntity
 from .helpers import find_item, is_wireless_device
 
@@ -504,6 +504,34 @@ async def async_setup_entry(
     linktype = coordinator.data.get("wan_status", {}).get("LinkType", "").lower()
 
     sensor_stats = []
+    for port in coordinator.data.get("ethernet", {}):
+        sensor_stats.append(
+            LiveboxSensorEntityDescription(
+                key=f"port_{port}_speed",
+                translation_key="ethernet_speed",
+                translation_placeholders={"port": port},
+                value_fn=get_closure_value_fn(f"ethernet.{port}.speed"),
+                attrs={"port_state": get_closure_value_fn(f"ethernet.{port}.state")},
+                device_class=SensorDeviceClass.DATA_RATE,
+                native_unit_of_measurement=UnitOfDataRate.MEGABITS_PER_SECOND,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                entity_registry_enabled_default=False,
+            )
+        )
+        for field in PORT_COUNTERS:
+            sensor_stats.append(
+                LiveboxSensorEntityDescription(
+                    key=f"port_{port}_{field}",
+                    translation_key=f"ethernet_{field.lower()}",
+                    translation_placeholders={"port": port},
+                    value_fn=get_closure_value_fn(f"ethernet.{port}.{field}"),
+                    native_unit_of_measurement="packets",
+                    state_class=SensorStateClass.TOTAL_INCREASING,
+                    entity_category=EntityCategory.DIAGNOSTIC,
+                    entity_registry_enabled_default=False,
+                )
+            )
+
     for name, item in coordinator.data.get("stats", {}).items():
         sensor_stats.append(
             LiveboxSensorEntityDescription(

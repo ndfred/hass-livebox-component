@@ -98,6 +98,7 @@ Despite being labelled "Livebox", the following router models **cannot** be supp
 | Platform      | Entity                                                                 | Notes                                                                         |
 | ------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Binary sensor | WAN status                                                             | WAN IP addresses, link type and wired / wireless client counts as attributes. |
+| Sensor        | Ethernet link speed, Rx / Tx packets, errors and discards              | Disabled by default. Packet counters are polled only on connected ports.      |
 | Binary sensor | Call missed                                                            | On while missed calls are in the call list (`missed_calls` attribute).        |
 | Binary sensor | Remote access                                                          | Remote administration of the Livebox enabled.                                 |
 | Binary sensor | Dynamic DNS (_service_)                                                | One per DynDNS host, on when the last update failed.                          |

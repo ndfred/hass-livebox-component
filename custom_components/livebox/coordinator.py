@@ -19,6 +19,7 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNA
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -43,6 +44,15 @@ from .const import (
 from .helpers import find_item
 
 _LOGGER = logging.getLogger(__name__)
+PORT_COUNTERS = (
+    "RxPackets",
+    "TxPackets",
+    "RxErrors",
+    "TxErrors",
+    "RxDropped",
+    "TxDropped",
+)
+
 SCAN_INTERVAL = timedelta(minutes=1)
 LOGOUT_TIMEOUT = 10
 TOPOLOGY_SCAN_INTERVAL = timedelta(minutes=5)
@@ -207,7 +217,7 @@ class LiveboxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             await self.async_detect_new_dvices(devices)
 
-            data = {
+            data: dict[str, Any] = {
                 "cmissed": cmissed,
                 "callers": callers,
                 "devices": devices,
@@ -239,6 +249,7 @@ class LiveboxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 **await self.async_get_dhcp_leases(),
                 "stats": await self.async_get_results(),
             }
+            data["ethernet"] = await self._async_ethernet_ports(data["lan"])
             await self._async_save_session()
             return data
         except AuthenticationFailed as error:
@@ -635,6 +646,48 @@ class LiveboxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         }
                     )
         return devices
+
+    async def _async_ethernet_ports(
+        self, lan: list[dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
+        """Read link metadata already returned for the gateway's own LAN ports."""
+        ports: dict[str, dict[str, Any]] = {}
+        registry = er.async_get(self.hass)
+        for item in lan:
+            name = item["name"]
+            if item["type"] != "Ethernet" or not name or name == "Unknown":
+                continue
+            attrs = item["extra_attributes"]
+            speed = attrs.get("current_bitrate")
+            ports[name] = {
+                "speed": max(0, speed) if type(speed) is int else None,
+                "state": attrs.get("port_state"),
+            }
+            # A single request serves all counters on a connected port. Avoid
+            # polling disabled diagnostics or querying the WAN interface.
+            if not ports[name]["speed"] or not any(
+                (
+                    entity_id := registry.async_get_entity_id(
+                        "sensor", DOMAIN, f"{self.unique_id}_port_{name}_{field}"
+                    )
+                )
+                and (entry := registry.async_get(entity_id))
+                and not entry.disabled
+                for field in PORT_COUNTERS
+            ):
+                continue
+            try:
+                reply = await self.api.nemo.async_get_net_dev_stats(name)
+            except (AiosysbusException, TimeoutError) as err:
+                _LOGGER.debug("Port counters unavailable for %s: %s", name, err)
+                continue
+            stats = reply.get("status") if isinstance(reply, dict) else None
+            if isinstance(stats, dict):
+                for field in PORT_COUNTERS:
+                    value = stats.get(field)
+                    if type(value) is int and value >= 0:
+                        ports[name][field] = value
+        return ports
 
     async def async_get_wifi_stats(self) -> dict[str, Any]:
         """Get wifi stats."""

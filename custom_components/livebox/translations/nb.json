@@ -209,6 +209,27 @@
       "uptime": {
         "name": "Oppetid"
       },
+      "ethernet_speed": {
+        "name": "{port} lenkehastighet"
+      },
+      "ethernet_rxpackets": {
+        "name": "{port} mottatte pakker"
+      },
+      "ethernet_txpackets": {
+        "name": "{port} sendte pakker"
+      },
+      "ethernet_rxerrors": {
+        "name": "{port} mottaksfeil"
+      },
+      "ethernet_txerrors": {
+        "name": "{port} sendefeil"
+      },
+      "ethernet_rxdropped": {
+        "name": "{port} forkastede pakker ved mottak"
+      },
+      "ethernet_txdropped": {
+        "name": "{port} forkastede pakker ved sending"
+      },
       "interface_rate_rx": {
         "name": "{interface} hastighet mottatt"
       },

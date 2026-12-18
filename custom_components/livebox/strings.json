@@ -209,6 +209,27 @@
       "uptime": {
         "name": "Uptime"
       },
+      "ethernet_speed": {
+        "name": "{port} link speed"
+      },
+      "ethernet_rxpackets": {
+        "name": "{port} received packets"
+      },
+      "ethernet_txpackets": {
+        "name": "{port} transmitted packets"
+      },
+      "ethernet_rxerrors": {
+        "name": "{port} receive errors"
+      },
+      "ethernet_txerrors": {
+        "name": "{port} transmit errors"
+      },
+      "ethernet_rxdropped": {
+        "name": "{port} receive discards"
+      },
+      "ethernet_txdropped": {
+        "name": "{port} transmit discards"
+      },
       "interface_rate_rx": {
         "name": "{interface} rate Rx"
       },

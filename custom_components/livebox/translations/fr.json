@@ -209,6 +209,27 @@
       "uptime": {
         "name": "Durée de fonctionnement"
       },
+      "ethernet_speed": {
+        "name": "Débit du lien {port}"
+      },
+      "ethernet_rxpackets": {
+        "name": "Paquets reçus sur {port}"
+      },
+      "ethernet_txpackets": {
+        "name": "Paquets émis sur {port}"
+      },
+      "ethernet_rxerrors": {
+        "name": "Erreurs de réception sur {port}"
+      },
+      "ethernet_txerrors": {
+        "name": "Erreurs d’émission sur {port}"
+      },
+      "ethernet_rxdropped": {
+        "name": "Paquets rejetés en réception sur {port}"
+      },
+      "ethernet_txdropped": {
+        "name": "Paquets rejetés en émission sur {port}"
+      },
       "interface_rate_rx": {
         "name": "Débit reçu {interface}"
       },

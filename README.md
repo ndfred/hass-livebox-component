@@ -108,6 +108,7 @@ Despite being labelled "Livebox", the following router models **cannot** be supp
 | Sensor        | Wifi Rx / Tx, Ports forwarding, DHCP leases, Guest DHCP leases, Uptime | Disabled by default.                                                          |
 | Sensor        | Last reboot reason                                                     | Not available on Livebox 3.                                                   |
 | Switch        | Wifi, Guest Wifi                                                       | Turn the Wi-Fi networks on or off.                                            |
+| Sensor        | Wi-Fi channel, width, load, noise, interference and 5 GHz DFS events   | Disabled by default. Load and interference use the Livebox’s own scale.       |
 | Button        | Livebox restart, Ring your phone, Clear calls                          |                                                                               |
 | Calendar      | Call log                                                               | Incoming, outgoing and missed calls.                                          |
 

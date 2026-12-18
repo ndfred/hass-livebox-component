@@ -203,6 +203,27 @@
       "guest_dhcp_leases": {
         "name": "DHCP-leieavtaler for gjester"
       },
+      "radio_channel": {
+        "name": "Wi-Fi {band} kanal"
+      },
+      "radio_width": {
+        "name": "Wi-Fi {band} kanalbredde"
+      },
+      "radio_channelload": {
+        "name": "Wi-Fi {band} kanalbelastning"
+      },
+      "radio_noise": {
+        "name": "Wi-Fi {band} støy"
+      },
+      "radio_interference": {
+        "name": "Wi-Fi {band} interferens"
+      },
+      "radio_dfs_count": {
+        "name": "Wi-Fi {band} DFS-kanalbytter"
+      },
+      "radio_dfs_time": {
+        "name": "Wi-Fi {band} siste DFS-kanalbytte"
+      },
       "last_reboot_reason": {
         "name": "Årsak til siste omstart"
       },

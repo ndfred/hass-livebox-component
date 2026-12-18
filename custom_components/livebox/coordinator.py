@@ -19,6 +19,7 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNA
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -54,6 +55,38 @@ OBJECT_NOT_FOUND = 196618
 # Models whose optical termination (ONT) is an external box: the gateway
 # exposes no optical measurement (no `veip0`, no `gpon` MIB).
 MODELS_WITHOUT_ONT = (3, 4)
+
+
+def _radio_readings(row: dict[str, Any]) -> dict[str, Any]:
+    """Select only radio metrics. Keep vendor load and interference scales."""
+    band = row["OperatingFrequencyBand"]
+    result: dict[str, Any] = {"band": band.replace("GHz", " GHz")}
+    for key in ("Channel", "ChannelLoad", "Noise", "Interference"):
+        value = row.get(key)
+        if type(value) is int and (
+            (key == "Noise" and value < 0)
+            or (key == "Channel" and value > 0)
+            or (key in ("ChannelLoad", "Interference") and value >= 0)
+        ):
+            result[key] = value
+    width = str(row.get("CurrentOperatingChannelBandwidth", "")).removesuffix("MHz")
+    if width.isdecimal() and int(width) > 0:
+        result["width"] = int(width)
+    if band == "5GHz":
+        count = row.get("DFSChannelChangeEventCounter")
+        if type(count) is int and count >= 0:
+            result["dfs_count"] = count
+        # Firmware uses year 1 or the Unix epoch for "never".
+        stamp = row.get("DFSChannelChangeEventTimestamp")
+        if isinstance(stamp, str):
+            try:
+                event = datetime.fromisoformat(stamp)
+            except ValueError:
+                pass
+            else:
+                if event.tzinfo and event.year >= 2000:
+                    result["dfs_time"] = event
+    return result
 
 
 def _is_object_not_found(error: AiosysbusException) -> bool:
@@ -227,6 +260,7 @@ class LiveboxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 "ddns": await self.async_get_ddns(),
                 "wifi_stats": await self.async_get_wifi_stats(),
+                "radios": await self._async_get_radios(),
                 "reboot_log": await self.async_get_reboot_log(),
                 "fiber_status": await self.async_get_fiber_status(),
                 "fiber_stats": await self.async_get_fiber_stats(),
@@ -578,6 +612,43 @@ class LiveboxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.model in (7, 7.1, 7.2) and isinstance(bias, int | float):
             fiber_status["Bias"] = round(bias / 10000, 4)
         return fiber_status
+
+    async def _async_get_radios(self) -> dict[str, dict[str, Any]]:
+        """Discover physical radios once, then poll only for enabled sensors."""
+        if self.model not in (5, 7, 7.1, 7.2):
+            return {}
+        if self.data and self.data.get("radios"):
+            registry = er.async_get(self.hass)
+            if not any(
+                entry.domain == "sensor"
+                and (entry.translation_key or "").startswith("radio_")
+                and not entry.disabled
+                for entry in er.async_entries_for_config_entry(
+                    registry, self.config_entry.entry_id
+                )
+            ):
+                # Keep discovery metadata without retaining stale measurements.
+                return {
+                    name: {"band": radio["band"]}
+                    for name, radio in self.data["radios"].items()
+                }
+        try:
+            response = await self.api.nemo.async_get_MIBs("lan", {"mibs": "wlanradio"})
+        except (AiosysbusException, TimeoutError) as err:
+            _LOGGER.debug("Wi-Fi radio statistics unavailable: %s", err)
+            return {}
+        status = response.get("status") if isinstance(response, dict) else None
+        if not isinstance(status, dict):
+            return {}
+        radios = status.get("wlanradio", status)
+        if not isinstance(radios, dict):
+            return {}
+        return {
+            name: _radio_readings(row)
+            for name, row in radios.items()
+            if isinstance(row, dict)
+            and row.get("OperatingFrequencyBand") in ("2.4GHz", "5GHz", "6GHz")
+        }
 
     async def async_get_lan(
         self, lan_devices: dict[str, dict[str, Any]]

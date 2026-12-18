@@ -203,6 +203,27 @@
       "guest_dhcp_leases": {
         "name": "Baux DHCP invités"
       },
+      "radio_channel": {
+        "name": "Canal Wi-Fi {band}"
+      },
+      "radio_width": {
+        "name": "Largeur de canal Wi-Fi {band}"
+      },
+      "radio_channelload": {
+        "name": "Charge du canal Wi-Fi {band}"
+      },
+      "radio_noise": {
+        "name": "Bruit Wi-Fi {band}"
+      },
+      "radio_interference": {
+        "name": "Interférences Wi-Fi {band}"
+      },
+      "radio_dfs_count": {
+        "name": "Changements de canal DFS Wi-Fi {band}"
+      },
+      "radio_dfs_time": {
+        "name": "Dernier changement de canal DFS Wi-Fi {band}"
+      },
       "last_reboot_reason": {
         "name": "Raison du dernier redémarrage"
       },

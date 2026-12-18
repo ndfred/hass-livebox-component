@@ -15,6 +15,7 @@ from homeassistant.const import (
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
     UnitOfDataRate,
+    UnitOfFrequency,
     UnitOfInformation,
     UnitOfTime,
 )
@@ -492,6 +493,39 @@ SENSOR_TYPES: Final[list[LiveboxSensorEntityDescription]] = [
 ]
 
 
+def _radio_sensors(name: str, band: str) -> list[LiveboxSensorEntityDescription]:
+    """One set per physical radio, shared by the main and guest SSIDs."""
+    measure = SensorStateClass.MEASUREMENT
+    return [
+        LiveboxSensorEntityDescription(
+            key=f"rf_{name}_{key}",
+            translation_key=f"radio_{key.lower()}",
+            translation_placeholders={"band": band},
+            value_fn=get_closure_value_fn(f"radios.{name}.{key}"),
+            entity_registry_enabled_default=False,
+            entity_category=EntityCategory.DIAGNOSTIC,
+            native_unit_of_measurement=unit,
+            device_class=kind,
+            state_class=state,
+        )
+        for key, unit, kind, state in (
+            ("Channel", None, None, None),
+            ("width", UnitOfFrequency.MEGAHERTZ, SensorDeviceClass.FREQUENCY, measure),
+            ("ChannelLoad", None, None, measure),
+            (
+                "Noise",
+                SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+                SensorDeviceClass.SIGNAL_STRENGTH,
+                measure,
+            ),
+            ("Interference", None, None, measure),
+            ("dfs_count", "events", None, SensorStateClass.TOTAL_INCREASING),
+            ("dfs_time", None, SensorDeviceClass.TIMESTAMP, None),
+        )
+        if band == "5 GHz" or not key.startswith("dfs_")
+    ]
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: LiveboxConfigEntry,
@@ -557,6 +591,22 @@ async def async_setup_entry(
 
     _async_update_device_sensors()
     async_add_entities(entities)
+
+    seen_radios: set[str] = set()
+
+    @callback
+    def _discover_radios() -> None:
+        """Recover from an incomplete first response without duplicating entities."""
+        for name, radio in coordinator.data.get("radios", {}).items():
+            if name not in seen_radios:
+                seen_radios.add(name)
+                async_add_entities(
+                    LiveboxSensor(coordinator, desc)
+                    for desc in _radio_sensors(name, radio["band"])
+                )
+
+    entry.async_on_unload(coordinator.async_add_listener(_discover_radios))
+    _discover_radios()
 
 
 @callback

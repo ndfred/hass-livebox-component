@@ -224,11 +224,12 @@ async def test_rate_sensors_use_megabits_per_second_math(
 
     rx_state = hass.states.get(f"sensor.{AIOSysbus.__unique_name}_eth2_rate_rx")
     assert rx_state is not None
-    assert float(rx_state.state) == 0.01
+    # ETH2 has two 30 s samples in the W7 capture.
+    assert float(rx_state.state) == round((342440 + 1149608) / 60_000_000, 2)
 
     tx_state = hass.states.get(f"sensor.{AIOSysbus.__unique_name}_eth2_rate_tx")
     assert tx_state is not None
-    assert float(tx_state.state) == 5.69
+    assert float(tx_state.state) == round((170557976 + 171096856) / 60_000_000, 2)
 
 
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
@@ -590,3 +591,62 @@ async def test_device_metric_sensors_skip_wired_clients_of_wifi_repeater(
     assert entity_registry.async_get_entity_id(
         "sensor", DOMAIN, f"{unique_id}_bb_bb_bb_bb_bb_01_signal_strength"
     )
+
+
+@pytest.mark.parametrize("AIOSysbus", ["7.1"], indirect=True)
+async def test_interface_history_across_polls(
+    hass: HomeAssistant, config_entry: ConfigEntry, AIOSysbus: AsyncMock
+) -> None:
+    """Use both halves of a poll and deduplicate overlapping W7 aliases."""
+    info = AIOSysbus.api_raw["DeviceInfo.async_get_deviceinfo"]["status"]
+    info["UpTime"] = 1000
+    names = ("eth1", "WAN_Ethernet")
+    AIOSysbus.homelan.async_get_interface.return_value = {
+        "status": {key: {"Name": "ETH1", "FriendlyName": key} for key in names}
+    }
+    rows = {
+        "eth1": {
+            "Traffic": [
+                {"Timestamp": 130, "Rx_Counter": 30_000_000, "Tx_Counter": 0},
+                {"Timestamp": 100, "Rx_Counter": 0},
+            ]
+        },
+        "WAN_Ethernet": {
+            "Traffic": [
+                {"Timestamp": 161, "Rx_Counter": 92_000_000},
+                {"Timestamp": 130, "Rx_Counter": 30_000_000, "Tx_Counter": 0},
+            ]
+        },
+    }
+    AIOSysbus.homelan.async_get_results.return_value = {"status": rows}
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = config_entry.runtime_data
+
+    def state(direction: str) -> str:
+        entity_id = er.async_get(hass).async_get_entity_id(
+            "sensor", DOMAIN, f"{coordinator.unique_id}_ETH1_rate_{direction}"
+        )
+        assert entity_id is not None
+        value = hass.states.get(entity_id)
+        assert value is not None
+        return value.state
+
+    assert float(state("rx")) == 2
+    assert float(state("tx")) == 0
+    await coordinator.async_refresh()
+    assert state("rx") == STATE_UNKNOWN
+    rows["eth1"]["Traffic"].append({"Timestamp": 251, "Tx_Counter": 60_000_000})
+    await coordinator.async_refresh()
+    assert state("rx") == STATE_UNKNOWN
+    assert float(state("tx")) == 2
+    AIOSysbus.homelan.async_get_results.return_value = {
+        "status": {"eth1": {"Traffic": [{"Timestamp": 1, "Rx_Counter": 30_000_000}]}}
+    }
+    await coordinator.async_refresh()
+    assert state("rx") == STATE_UNKNOWN
+    AIOSysbus.deviceinfo.async_get_deviceinfo.return_value = {
+        "status": {**info, "UpTime": 30}
+    }
+    await coordinator.async_refresh()
+    assert float(state("rx")) == 1

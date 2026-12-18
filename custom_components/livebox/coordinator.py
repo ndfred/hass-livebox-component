@@ -75,6 +75,51 @@ def _is_wired_wifi_bridge(device: dict[str, Any]) -> bool:
     return not tags & {"edev", "hnid"} and device.get("DeviceType") == "WiFi Bridge"
 
 
+def _traffic_rates(
+    traffic: list[dict[str, Any]], previous: int | None
+) -> tuple[int | None, dict[str, float | None]]:
+    """Average completed HomeLan bit counts over their actual sample periods."""
+    rows = {
+        row["Timestamp"]: row
+        for row in traffic
+        if isinstance(row, dict) and type(row.get("Timestamp")) is int
+    }
+    stamps = sorted(rows)
+    # On startup cover one poll. Older replies must not replay traffic.
+    if stamps and previous is None:
+        previous = stamps[-3] if len(stamps) >= 3 else None
+
+    samples: list[tuple[dict[str, Any], int]] = []
+    last = previous
+    for stamp in stamps:
+        if last is not None and stamp <= last:
+            continue
+        # Missing samples must not stretch one counter over an entire gap.
+        seconds = stamp - last if last is not None else 30
+        samples.append((rows[stamp], seconds if 25 <= seconds <= 35 else 30))
+        last = stamp
+
+    # Some firmware only returns the latest counters without a timestamp.
+    if not stamps and traffic and isinstance(traffic[0], dict):
+        samples.append((traffic[0], 30))
+
+    def rate(key: str) -> float | None:
+        bits = 0.0
+        seconds = 0
+        for row, duration in samples:
+            value = row.get(key)
+            if (
+                isinstance(value, int | float)
+                and not isinstance(value, bool)
+                and value >= 0
+            ):
+                bits += value
+                seconds += duration
+        return round(bits / seconds / 1_000_000, 2) if seconds else None
+
+    return last, {"rate_rx": rate("Rx_Counter"), "rate_tx": rate("Tx_Counter")}
+
+
 class LiveboxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Define an object to fetch data."""
 
@@ -90,6 +135,7 @@ class LiveboxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         self.unique_id: str | None = None
         self.model: int | float | None = None
+        self._traffic_timestamps: dict[str, int | None] = {}
         self._reboot_log_supported = True
         self._use_wan_counters: bool | None = None
         self._topology_cache: tuple[dict[str, str], dict[str, str]] = ({}, {})
@@ -169,6 +215,11 @@ class LiveboxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "product_class": repr(product_class),
                     },
                 )
+            # Only forget sample timestamps after an observed router restart.
+            uptime = infos.get("UpTime")
+            prior = self.data.get("infos", {}).get("UpTime") if self.data else None
+            if isinstance(uptime, int) and isinstance(prior, int) and uptime < prior:
+                self._traffic_timestamps.clear()
             self.unique_id = serial
             match product_class:
                 case "Livebox 3":
@@ -829,36 +880,29 @@ class LiveboxDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if "Name" in item and "FriendlyName" in item and "vlan" not in item["Name"]
         }
 
+        # Two samples per minute, plus a prior timestamp and room for missed polls.
         data = (
             await self._make_request(
                 self.api.homelan.async_get_results,
-                {"InterfaceName": list(interfaces.keys()), "NumberOfReadings": 1},
+                {"InterfaceName": list(interfaces), "NumberOfReadings": 6},
             )
-        ).get("status", {})
+        ).get("status") or {}
 
+        # W7 reports both eth1 and WAN_Ethernet for ETH1. Advance the cursor
+        # only once per physical interface and retain the existing display name.
+        by_name: dict[str, list[dict[str, Any]]] = {}
         for key, item in interfaces.items():
-            traffic = data.get(key, {}).get("Traffic", [])
-            stats = traffic[0] if traffic else {}
-
-            # Rx_Counter and Tx_Counter are bit counters collected over
-            # a 30-second window.
-            # Convert them to Mbit/s to match the sensor unit declaration.
-            bits_to_mbit_per_second = 1 / 30 / 1000000
-
-            results.update(
-                {
-                    item["Name"]: {
-                        "friendly_name": key,
-                        "alias": item.get("alias"),
-                        "rate_rx": round(
-                            stats.get("Rx_Counter", 0) * bits_to_mbit_per_second, 2
-                        ),
-                        "rate_tx": round(
-                            stats.get("Tx_Counter", 0) * bits_to_mbit_per_second, 2
-                        ),
-                    }
-                }
+            name = item["Name"]
+            by_name.setdefault(name, []).extend(
+                (data.get(key) or {}).get("Traffic") or []
             )
+            results[name] = {"friendly_name": key, "alias": item.get("alias")}
+
+        for name, traffic in by_name.items():
+            self._traffic_timestamps[name], rates = _traffic_rates(
+                traffic, self._traffic_timestamps.get(name)
+            )
+            results[name].update(rates)
         return results
 
     @property

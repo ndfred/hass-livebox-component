@@ -103,7 +103,7 @@ Despite being labelled "Livebox", the following router models **cannot** be supp
 | Binary sensor | Dynamic DNS (_service_)                                                | One per DynDNS host, on when the last update failed.                          |
 | Sensor        | xDSL download / upload                                                 | xDSL lines only. Line attenuation, noise margin and power as attributes.      |
 | Sensor        | Fiber power Rx / Tx, Fiber Rx / Tx                                     | Fiber gateways with an ONT only.                                              |
-| Sensor        | _Interface_ rate Rx / Tx                                               | Current rate of each LAN interface.                                           |
+| Sensor        | _Interface_ rate Rx / Tx                                               | Average over fresh LAN samples. Unknown when no fresh samples are available.  |
 | Sensor        | Callers                                                                | Number of calls in the call list.                                             |
 | Sensor        | Wifi Rx / Tx, Ports forwarding, DHCP leases, Guest DHCP leases, Uptime | Disabled by default.                                                          |
 | Sensor        | Last reboot reason                                                     | Not available on Livebox 3.                                                   |

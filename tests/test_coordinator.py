@@ -388,7 +388,7 @@ async def test_stats_keep_interfaces_without_traffic(
     config_entry: ConfigEntry,
     AIOSysbus: AsyncMock | MagicMock,
 ) -> None:
-    """Interfaces without traffic should still produce zeroed stats."""
+    """Keep interfaces with no sample and distinguish them from measured zero."""
     AIOSysbus.homelan.async_get_interface.return_value = {
         "status": {
             "eth0": {"Name": "ETH0", "FriendlyName": "eth0"},
@@ -404,8 +404,8 @@ async def test_stats_keep_interfaces_without_traffic(
 
     stats = (await _async_setup(hass, config_entry))["stats"]
 
-    assert stats["ETH0"]["rate_rx"] == 0.0
-    assert stats["ETH0"]["rate_tx"] == 0.0
+    assert stats["ETH0"]["rate_rx"] is None
+    assert stats["ETH0"]["rate_tx"] is None
     assert stats["ETH1"]["rate_rx"] == 0.1
     assert stats["ETH1"]["rate_tx"] == 0.2
 
